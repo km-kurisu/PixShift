@@ -6,7 +6,10 @@ __pycache__/
 *.py[cod]
 data/
 .env
+.env.local
+.env.*.local
 /.azure/
+/.vercel/
 /infra/
 /deploy.ps1
 /Dockerfile

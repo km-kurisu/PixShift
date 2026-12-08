@@ -18,7 +18,7 @@ if not exist ".venv\Scripts\python.exe" (
     if errorlevel 1 exit /b 1
 )
 set "PYTHON=%CD%\.venv\Scripts\python.exe"
-"%PYTHON%" -c "import django, PIL, whitenoise" >nul 2>nul
+"%PYTHON%" -c "import django, PIL, whitenoise, azure.identity, azure.storage.blob" >nul 2>nul
 if errorlevel 1 (
     "%PYTHON%" -m pip install -r requirements.txt
     if errorlevel 1 exit /b 1

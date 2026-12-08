@@ -16,11 +16,12 @@ Requirements: Python 3.10+ and Node.js 20+ with npm.
 
 The app accepts JPG/JPEG, PNG, WebP, TIFF, and BMP files and can convert them to
 any of those formats. Batches support three or more files, with a 50-file
-maximum, 100 MiB per-file limit, 500 MiB batch limit, and 40-megapixel image limit. Successful
-outputs and a per-batch CSV report are downloaded as a ZIP; a single converted
-image downloads directly. The interface supports drag-and-drop, adding and
-removing files, upload progress, and per-image conversion results. Originals
-are never overwritten.
+maximum, 100 MiB per-file limit, 500 MiB batch limit, and 40-megapixel image
+limit. The Vercel configuration applies a smaller 4 MiB per-file and batch
+limit to fit its function request limit. Successful outputs and a per-batch CSV
+report are downloaded as a ZIP; a single converted image downloads directly.
+The interface supports drag-and-drop, adding and removing files, upload
+progress, and per-image conversion results. Originals are never overwritten.
 
 Lossless formats use lossless settings where available. JPEG uses quality 95
 and is lossy; transparent pixels are placed on a white background. WebP is
@@ -34,6 +35,8 @@ backend without additional heavyweight dependencies.
 Every attempted conversion is appended to `data/conversion_log.csv`. The log
 includes source and output SHA-256 values when available, formats, status, and
 any warnings or errors. Use **Download audit log** in the app to download it.
+Vercel stores the log only in temporary function storage unless Azure Blob
+audit storage is configured; see the Vercel guide.
 
 ## Development
 
@@ -45,3 +48,6 @@ Run the backend and frontend separately for UI development:
 4. Open the Vite URL, usually `http://127.0.0.1:5173`.
 
 Build the production UI with `npm run build` from `frontend`.
+
+For the Vercel multi-service deployment configuration and platform constraints,
+see [VERCEL_DEPLOYMENT.md](./VERCEL_DEPLOYMENT.md).

@@ -1,14 +1,21 @@
 import { useMemo, useState } from "react";
 
 const formats = ["JPEG", "PNG", "WEBP", "TIFF", "BMP"] as const;
-const maxBatchBytes = 500 * 1024 * 1024;
-const maxFileBytes = 100 * 1024 * 1024;
+const maxBatchBytes = Number(
+  import.meta.env.VITE_MAX_BATCH_BYTES ?? 500 * 1024 * 1024,
+);
+const maxFileBytes = Number(
+  import.meta.env.VITE_MAX_FILE_BYTES ?? 100 * 1024 * 1024,
+);
+const maxBatchMiB = maxBatchBytes / (1024 * 1024);
+const maxFileMiB = maxFileBytes / (1024 * 1024);
 const maxFiles = 50;
 type OutputFormat = (typeof formats)[number];
 type FileStatus = "queued" | "processing" | "success" | "failed" | "uploading";
 
 type ConversionReport = {
   error?: string;
+  audit_warning?: string;
   results?: Array<{
     original_filename: string;
     status: string;
@@ -53,7 +60,7 @@ function getFileIssue(file: File): string {
   if (!["jpg", "jpeg", "webp", "png", "tif", "tiff", "bmp"].includes(extension ?? "")) {
     return "Unsupported file type";
   }
-  if (file.size > maxFileBytes) return "Exceeds 100 MiB per-file limit";
+  if (file.size > maxFileBytes) return `Exceeds ${maxFileMiB} MiB per-file limit`;
   return "";
 }
 
@@ -133,7 +140,7 @@ export default function App() {
       return;
     }
     if (totalSize > maxBatchBytes) {
-      setError("A batch cannot exceed the 500 MiB total upload limit.");
+      setError(`A batch cannot exceed the ${maxBatchMiB} MiB total upload limit.`);
       return;
     }
     if (fileIssues.some(Boolean)) {
@@ -202,7 +209,8 @@ export default function App() {
         const failed = report.results?.length
           ? ` ${report.results.map((item) => `${item.original_filename}: ${item.message}`).join(" ")}`
           : "";
-        throw new Error(`${report.error ?? "Conversion failed."}${failed}`);
+        const auditWarning = report.audit_warning ? ` ${report.audit_warning}` : "";
+        throw new Error(`${report.error ?? "Conversion failed."}${failed}${auditWarning}`);
       }
 
       const converted = response.getResponseHeader("X-Converted-Count") ?? "0";
@@ -218,12 +226,19 @@ export default function App() {
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 
+      const auditStatus = response.getResponseHeader("X-Audit-Status");
+      const auditWarning =
+        auditStatus === "temporary"
+          ? " Audit logs are temporary on Vercel and are not durable; configure Azure Blob Storage for persistence."
+          : auditStatus === "unavailable"
+            ? " Audit logging could not be confirmed; check audit storage configuration."
+            : "";
       setMessage(
         converted === "1" && failed === "0"
-          ? "Image converted and downloaded."
+          ? `Image converted and downloaded.${auditWarning}`
           : `${converted} images converted and downloaded. ${
               failed === "0" ? "" : `${failed} file(s) failed; see the report in the ZIP.`
-            }`,
+            }${auditWarning}`,
       );
     } catch (caught) {
       const message =
@@ -341,7 +356,7 @@ export default function App() {
               </button>
             </div>
             {totalSize > maxBatchBytes && (
-              <p className="file-issue">Batch exceeds the 500 MiB total limit.</p>
+              <p className="file-issue">Batch exceeds the {maxBatchMiB} MiB total limit.</p>
             )}
             {busy && (
               <div className="upload-meter">
