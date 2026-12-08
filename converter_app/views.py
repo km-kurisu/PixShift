@@ -1,7 +1,6 @@
 import csv
 import hashlib
 import io
-import os
 import re
 import shutil
 import tempfile
@@ -95,32 +94,8 @@ def _csv_safe(value: str) -> str:
     return value
 
 
-def _append_audit_rows(rows: list[dict[str, str]]) -> None:
+def _append_audit_rows(rows: list[dict[str, str]]) -> bool:
     with _audit_lock:
-        if settings.AUDIT_BLOB_URL:
-            from azure.core.exceptions import ResourceExistsError
-            from azure.identity import ManagedIdentityCredential
-            from azure.storage.blob import BlobClient
-
-            credential = ManagedIdentityCredential(
-                client_id=os.environ.get("AZURE_CLIENT_ID")
-            )
-            blob = BlobClient.from_blob_url(
-                settings.AUDIT_BLOB_URL,
-                credential=credential,
-            )
-            try:
-                blob.create_append_blob()
-            except ResourceExistsError:
-                pass
-
-            if blob.get_blob_properties().size == 0:
-                blob.append_block(_report_csv([]).encode("utf-8"))
-            buffer = io.StringIO(newline="")
-            csv.DictWriter(buffer, fieldnames=AUDIT_FIELDS).writerows(rows)
-            blob.append_block(buffer.getvalue().encode("utf-8"))
-            return
-
         log_path = Path(settings.AUDIT_LOG_PATH)
         log_path.parent.mkdir(parents=True, exist_ok=True)
         write_header = not log_path.exists() or log_path.stat().st_size == 0
@@ -129,6 +104,7 @@ def _append_audit_rows(rows: list[dict[str, str]]) -> None:
             if write_header:
                 writer.writeheader()
             writer.writerows(rows)
+        return True
 
 
 def _single_active_conversion(view):
@@ -291,7 +267,13 @@ def convert_batch(request: HttpRequest) -> HttpResponse:
         )
     if sum(upload.size for upload in uploads) > settings.MAX_BATCH_SIZE_BYTES:
         return JsonResponse(
-            {"error": "A batch cannot exceed the 500 MiB total upload limit."},
+            {
+                "error": (
+                    "A batch cannot exceed the "
+                    f"{settings.MAX_BATCH_SIZE_BYTES // (1024 * 1024)} MiB "
+                    "total upload limit."
+                )
+            },
             status=400,
         )
 
@@ -312,18 +294,19 @@ def convert_batch(request: HttpRequest) -> HttpResponse:
         for index, upload in enumerate(uploads, start=1):
             output_name = _safe_filename(upload.name, used_names, extension)
             if upload.size > settings.MAX_IMAGE_SIZE_BYTES:
+                max_image_mib = settings.MAX_IMAGE_SIZE_BYTES // (1024 * 1024)
                 _update_progress(
                     job_id,
                     index - 1,
                     "failed",
-                    "File exceeds the 100 MiB per-image limit.",
+                    f"File exceeds the {max_image_mib} MiB per-image limit.",
                 )
                 results.append(
                     _failed_result(
                         upload.name,
                         output_name,
                         target_format,
-                        "File exceeds the 100 MiB per-image limit.",
+                        f"File exceeds the {max_image_mib} MiB per-image limit.",
                     )
                 )
                 continue
@@ -396,17 +379,33 @@ def convert_batch(request: HttpRequest) -> HttpResponse:
                         )
 
         results.sort(key=lambda result: result["timestamp_utc"])
-        _append_audit_rows(results)
+        audit_saved = _append_audit_rows(results)
+        audit_status = "saved" if audit_saved else "unavailable"
+        if settings.VERCEL_RUNTIME:
+            audit_status = "temporary" if audit_saved else "unavailable"
+            audit_warning = (
+                "Audit logs are stored only on temporary Vercel function storage "
+                "and are not durable."
+                if audit_saved
+                else "Audit log could not be written to temporary Vercel storage."
+            )
+        elif not audit_saved:
+            audit_warning = (
+                "Audit logging could not be confirmed. Check audit storage access "
+                "before relying on audit completeness."
+            )
+        else:
+            audit_warning = ""
         successful = [item for item in results if item["status"] == "success"]
         _finish_progress_job(job_id)
         if not successful:
-            return JsonResponse(
-                {
-                    "error": "No images could be converted.",
-                    "results": results,
-                },
-                status=422,
-            )
+            response_body = {
+                "error": "No images could be converted.",
+                "results": results,
+            }
+            if audit_warning:
+                response_body["audit_warning"] = audit_warning
+            return JsonResponse(response_body, status=422)
 
         if len(uploads) == 1:
             output_path, output_name = completed_paths[0]
@@ -429,6 +428,7 @@ def convert_batch(request: HttpRequest) -> HttpResponse:
             response["X-Converted-Count"] = "1"
             response["X-Failed-Count"] = "0"
             response["X-Output-Filename"] = output_name
+            response["X-Audit-Status"] = audit_status
             return response
 
         archive_file = tempfile.NamedTemporaryFile(
@@ -455,35 +455,12 @@ def convert_batch(request: HttpRequest) -> HttpResponse:
     )
     response["X-Converted-Count"] = str(len(successful))
     response["X-Failed-Count"] = str(len(results) - len(successful))
+    response["X-Audit-Status"] = audit_status
     return response
 
 
 @require_GET
 def download_audit_log(request: HttpRequest) -> HttpResponse:
-    if settings.AUDIT_BLOB_URL:
-        from azure.core.exceptions import ResourceNotFoundError
-        from azure.identity import ManagedIdentityCredential
-        from azure.storage.blob import BlobClient
-
-        credential = ManagedIdentityCredential(
-            client_id=os.environ.get("AZURE_CLIENT_ID")
-        )
-        blob = BlobClient.from_blob_url(
-            settings.AUDIT_BLOB_URL,
-            credential=credential,
-        )
-        try:
-            audit_content = blob.download_blob().readall()
-        except ResourceNotFoundError:
-            return JsonResponse(
-                {"error": "No conversions have been logged yet."}, status=404
-            )
-        return HttpResponse(
-            audit_content,
-            content_type="text/csv",
-            headers={"Content-Disposition": 'attachment; filename="conversion_log.csv"'},
-        )
-
     log_path = Path(settings.AUDIT_LOG_PATH)
     if not log_path.is_file():
         return JsonResponse({"error": "No conversions have been logged yet."}, status=404)

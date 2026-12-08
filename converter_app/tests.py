@@ -1,6 +1,10 @@
 import csv
 import hashlib
 import io
+import json
+import os
+import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -9,6 +13,9 @@ from uuid import uuid4
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from PIL import Image
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 class ConversionEndpointTests(TestCase):
@@ -94,6 +101,39 @@ class ConversionEndpointTests(TestCase):
         progress = self.client.get(f"/api/progress/{job_id}/").json()
         self.assertEqual(progress["status"], "complete")
         self.assertEqual(progress["files"][0]["status"], "success")
+
+    @override_settings(VERCEL_RUNTIME=True)
+    def test_vercel_local_audit_is_marked_temporary(self):
+        response = self.client.post(
+            "/api/convert/",
+            {
+                "target_format": "WEBP",
+                "images": SimpleUploadedFile(
+                    "single.png", self.make_png("purple"), content_type="image/png"
+                ),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["X-Audit-Status"], "temporary")
+        response.close()
+
+    @override_settings(VERCEL_RUNTIME=True, MAX_BATCH_SIZE_BYTES=4 * 1024 * 1024)
+    def test_vercel_batch_over_four_mib_is_rejected(self):
+        response = self.client.post(
+            "/api/convert/",
+            {
+                "target_format": "WEBP",
+                "images": SimpleUploadedFile(
+                    "large.png",
+                    b"x" * (4 * 1024 * 1024 + 1),
+                    content_type="image/png",
+                ),
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("4 MiB total upload limit", response.json()["error"])
 
     def test_corrupt_image_is_reported_and_logged(self):
         job_id = str(uuid4())
@@ -211,3 +251,131 @@ class ConversionEndpointTests(TestCase):
             report = list(csv.DictReader(audit_file))
         self.assertIn("lossy", report[0]["message"])
         self.assertIn("white", report[0]["message"])
+
+
+class ProductionSettingsTests(TestCase):
+    def test_production_settings_require_a_secret_key(self):
+        environment = os.environ.copy()
+        environment.pop("DJANGO_SECRET_KEY", None)
+        environment.pop("DJANGO_DEBUG", None)
+        environment.pop("VERCEL", None)
+        environment.pop("VERCEL_URL", None)
+        environment.pop("VERCEL_PROJECT_PRODUCTION_URL", None)
+        environment["VERCEL_URL"] = "pixshift-preview.vercel.app"
+        environment["DJANGO_ALLOWED_HOSTS"] = "pixshift.example"
+
+        result = subprocess.run(
+            [sys.executable, "-c", "import converter.settings"],
+            cwd=PROJECT_ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DJANGO_SECRET_KEY must be configured", result.stderr)
+
+    def test_production_hosts_and_security_settings_are_configured(self):
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "DJANGO_DEBUG": "false",
+                "DJANGO_SECRET_KEY": "test-key-with-enough-length-and-unique-characters-123456789",
+                "DJANGO_ALLOWED_HOSTS": " pixshift.example, www.pixshift.example ",
+                "DJANGO_CSRF_TRUSTED_ORIGINS": (
+                    "https://pixshift.example, https://www.pixshift.example"
+                ),
+            }
+        )
+        environment.pop("VERCEL_URL", None)
+        environment.pop("VERCEL_PROJECT_PRODUCTION_URL", None)
+        environment.pop("VERCEL", None)
+        script = (
+            "import json; from converter import settings; "
+            "print(json.dumps({"
+            "'debug': settings.DEBUG, "
+            "'hosts': settings.ALLOWED_HOSTS, "
+            "'csrf': settings.CSRF_TRUSTED_ORIGINS, "
+            "'https': settings.SECURE_SSL_REDIRECT, "
+            "'secure_cookies': settings.CSRF_COOKIE_SECURE and settings.SESSION_COOKIE_SECURE, "
+            "'max_image': settings.MAX_IMAGE_SIZE_BYTES, "
+            "'max_batch': settings.MAX_BATCH_SIZE_BYTES"
+            "}))"
+        )
+
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=PROJECT_ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        settings_output = json.loads(result.stdout)
+        self.assertFalse(settings_output["debug"])
+        self.assertEqual(
+            settings_output["hosts"],
+            [
+                "pixshift.example",
+                "www.pixshift.example",
+            ],
+        )
+        self.assertEqual(
+            settings_output["csrf"],
+            ["https://pixshift.example", "https://www.pixshift.example"],
+        )
+        self.assertTrue(settings_output["https"])
+        self.assertTrue(settings_output["secure_cookies"])
+        self.assertEqual(settings_output["max_image"], 100 * 1024 * 1024)
+        self.assertEqual(settings_output["max_batch"], 500 * 1024 * 1024)
+
+    def test_vercel_hostnames_enable_production_settings(self):
+        environment = os.environ.copy()
+        environment.pop("DJANGO_DEBUG", None)
+        environment.pop("DJANGO_ALLOWED_HOSTS", None)
+        environment["DJANGO_SECRET_KEY"] = (
+            "test-key-with-enough-length-and-unique-characters-123456789"
+        )
+        environment["VERCEL_URL"] = "pixshift-preview.vercel.app"
+        environment["VERCEL_PROJECT_PRODUCTION_URL"] = "pixshift.vercel.app"
+        environment["VERCEL"] = "1"
+        script = (
+            "import json; from converter import settings; "
+            "print(json.dumps({"
+            "'debug': settings.DEBUG, "
+            "'hosts': settings.ALLOWED_HOSTS, "
+            "'https': settings.SECURE_SSL_REDIRECT, "
+            "'vercel': settings.VERCEL_RUNTIME, "
+            "'audit_path': str(settings.AUDIT_LOG_PATH), "
+            "'max_image': settings.MAX_IMAGE_SIZE_BYTES, "
+            "'max_batch': settings.MAX_BATCH_SIZE_BYTES"
+            "}))"
+        )
+
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=PROJECT_ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        settings_output = json.loads(result.stdout)
+        self.assertFalse(settings_output["debug"])
+        self.assertEqual(
+            settings_output["hosts"],
+            ["pixshift-preview.vercel.app", "pixshift.vercel.app"],
+        )
+        self.assertTrue(settings_output["https"])
+        self.assertTrue(settings_output["vercel"])
+        self.assertEqual(settings_output["max_image"], 4 * 1024 * 1024)
+        self.assertEqual(settings_output["max_batch"], 4 * 1024 * 1024)
+        self.assertEqual(
+            Path(settings_output["audit_path"]),
+            Path(tempfile.gettempdir()) / "pixshift" / "conversion_log.csv",
+        )
