@@ -35,8 +35,8 @@ backend without additional heavyweight dependencies.
 Every attempted conversion is appended to `data/conversion_log.csv`. The log
 includes source and output SHA-256 values when available, formats, status, and
 any warnings or errors. Use **Download audit log** in the app to download it.
-Vercel stores the log only in temporary function storage unless Azure Blob
-audit storage is configured; see the Vercel guide.
+Vercel stores the log only in temporary function storage, so it is not durable;
+see the Vercel guide.
 
 ## Development
 

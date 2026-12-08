@@ -8,10 +8,8 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
-from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from azure.core.exceptions import AzureError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from PIL import Image
@@ -104,7 +102,7 @@ class ConversionEndpointTests(TestCase):
         self.assertEqual(progress["status"], "complete")
         self.assertEqual(progress["files"][0]["status"], "success")
 
-    @override_settings(VERCEL_RUNTIME=True, AUDIT_BLOB_URL="")
+    @override_settings(VERCEL_RUNTIME=True)
     def test_vercel_local_audit_is_marked_temporary(self):
         response = self.client.post(
             "/api/convert/",
@@ -136,49 +134,6 @@ class ConversionEndpointTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("4 MiB total upload limit", response.json()["error"])
-
-    @override_settings(AUDIT_BLOB_URL="https://storage.example/audit/conversions.csv")
-    @patch("converter_app.views.BlobClient.from_blob_url")
-    @patch("converter_app.views.DefaultAzureCredential")
-    def test_blob_audit_failure_does_not_block_single_conversion(
-        self, credential_factory, blob_factory
-    ):
-        credential = Mock()
-        blob = Mock()
-        blob.create_append_blob.side_effect = AzureError("Storage unavailable")
-        credential_factory.return_value = credential
-        blob_factory.return_value = blob
-
-        response = self.client.post(
-            "/api/convert/",
-            {
-                "target_format": "WEBP",
-                "images": SimpleUploadedFile(
-                    "single.png", self.make_png("purple"), content_type="image/png"
-                ),
-            },
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["X-Audit-Status"], "unavailable")
-        image_bytes = b"".join(response.streaming_content)
-        response.close()
-        with Image.open(io.BytesIO(image_bytes)) as converted:
-            self.assertEqual(converted.format, "WEBP")
-            converted.load()
-        blob.close.assert_called_once()
-        credential.close.assert_called_once()
-
-    @override_settings(AUDIT_BLOB_URL="https://storage.example/audit/conversions.csv")
-    @patch(
-        "converter_app.views._audit_blob_client",
-        side_effect=AzureError("Storage unavailable"),
-    )
-    def test_audit_download_reports_temporary_storage_failure(self, _blob_client):
-        response = self.client.get("/api/audit-log/")
-
-        self.assertEqual(response.status_code, 503)
-        self.assertIn("temporarily unavailable", response.json()["error"])
 
     def test_corrupt_image_is_reported_and_logged(self):
         job_id = str(uuid4())
@@ -306,7 +261,7 @@ class ProductionSettingsTests(TestCase):
         environment.pop("VERCEL", None)
         environment.pop("VERCEL_URL", None)
         environment.pop("VERCEL_PROJECT_PRODUCTION_URL", None)
-        environment["WEBSITE_HOSTNAME"] = "pixshift.azurewebsites.net"
+        environment["VERCEL_URL"] = "pixshift-preview.vercel.app"
         environment["DJANGO_ALLOWED_HOSTS"] = "pixshift.example"
 
         result = subprocess.run(
@@ -331,7 +286,6 @@ class ProductionSettingsTests(TestCase):
                 "DJANGO_CSRF_TRUSTED_ORIGINS": (
                     "https://pixshift.example, https://www.pixshift.example"
                 ),
-                "WEBSITE_HOSTNAME": "pixshift.azurewebsites.net",
             }
         )
         environment.pop("VERCEL_URL", None)
@@ -367,7 +321,6 @@ class ProductionSettingsTests(TestCase):
             [
                 "pixshift.example",
                 "www.pixshift.example",
-                "pixshift.azurewebsites.net",
             ],
         )
         self.assertEqual(
@@ -383,14 +336,12 @@ class ProductionSettingsTests(TestCase):
         environment = os.environ.copy()
         environment.pop("DJANGO_DEBUG", None)
         environment.pop("DJANGO_ALLOWED_HOSTS", None)
-        environment.pop("WEBSITE_HOSTNAME", None)
         environment["DJANGO_SECRET_KEY"] = (
             "test-key-with-enough-length-and-unique-characters-123456789"
         )
         environment["VERCEL_URL"] = "pixshift-preview.vercel.app"
         environment["VERCEL_PROJECT_PRODUCTION_URL"] = "pixshift.vercel.app"
         environment["VERCEL"] = "1"
-        environment.pop("AUDIT_BLOB_URL", None)
         script = (
             "import json; from converter import settings; "
             "print(json.dumps({"

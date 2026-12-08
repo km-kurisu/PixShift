@@ -229,7 +229,7 @@ export default function App() {
       const auditStatus = response.getResponseHeader("X-Audit-Status");
       const auditWarning =
         auditStatus === "temporary"
-          ? " Audit logs are temporary on Vercel and are not durable; configure Azure Blob Storage for persistence."
+          ? " Audit logs are temporary on Vercel and are not durable."
           : auditStatus === "unavailable"
             ? " Audit logging could not be confirmed; check audit storage configuration."
             : "";

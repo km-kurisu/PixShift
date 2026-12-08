@@ -30,14 +30,13 @@ def _environment_list(name: str, default: str = "") -> list[str]:
     ]
 
 
-website_hostname = os.environ.get("WEBSITE_HOSTNAME", "").strip()
 vercel_hostnames = [
     os.environ.get(name, "").strip()
     for name in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL")
     if os.environ.get(name, "").strip()
 ]
 DEBUG = _environment_bool(
-    "DJANGO_DEBUG", not bool(website_hostname or vercel_hostnames)
+    "DJANGO_DEBUG", not bool(vercel_hostnames)
 )
 VERCEL_RUNTIME = _environment_bool("VERCEL", False)
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
@@ -52,13 +51,12 @@ if not SECRET_KEY:
 ALLOWED_HOSTS = _environment_list(
     "DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost" if DEBUG else ""
 )
-for platform_hostname in [website_hostname, *vercel_hostnames]:
+for platform_hostname in vercel_hostnames:
     if platform_hostname and platform_hostname not in ALLOWED_HOSTS:
         ALLOWED_HOSTS.append(platform_hostname)
 if not DEBUG and not ALLOWED_HOSTS:
     raise ImproperlyConfigured(
-        "Set DJANGO_ALLOWED_HOSTS or deploy with App Service's WEBSITE_HOSTNAME "
-        "or Vercel's VERCEL_URL."
+        "Set DJANGO_ALLOWED_HOSTS or deploy with Vercel's VERCEL_URL."
     )
 
 CSRF_TRUSTED_ORIGINS = _environment_list("DJANGO_CSRF_TRUSTED_ORIGINS")
@@ -137,13 +135,11 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SAMESITE = "Lax"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-AUDIT_BLOB_URL = os.environ.get("AUDIT_BLOB_URL", "")
 AUDIT_LOG_PATH = (
     Path(tempfile.gettempdir()) / "pixshift" / "conversion_log.csv"
-    if VERCEL_RUNTIME and not AUDIT_BLOB_URL
+    if VERCEL_RUNTIME
     else BASE_DIR / "data" / "conversion_log.csv"
 )
-AZURE_CLIENT_ID = os.environ.get("AZURE_CLIENT_ID", "").strip() or None
 MAX_BATCH_FILES = 50
 MAX_IMAGE_SIZE_BYTES = (
     4 * 1024 * 1024 if VERCEL_RUNTIME else 100 * 1024 * 1024

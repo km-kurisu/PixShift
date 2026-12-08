@@ -1,7 +1,6 @@
 import csv
 import hashlib
 import io
-import logging
 import re
 import shutil
 import tempfile
@@ -9,17 +8,12 @@ import threading
 import time
 import zipfile
 from collections import deque
-from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path, PurePosixPath
-from typing import Generator
 from uuid import UUID
 
-from azure.core.exceptions import AzureError, ResourceExistsError, ResourceNotFoundError
-from azure.identity import DefaultAzureCredential
-from azure.storage.blob import BlobClient
 from django.conf import settings
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
@@ -33,7 +27,6 @@ from .image_conversion import (
 )
 
 
-logger = logging.getLogger(__name__)
 AUDIT_FIELDS = (
     "timestamp_utc",
     "original_filename",
@@ -101,52 +94,8 @@ def _csv_safe(value: str) -> str:
     return value
 
 
-@contextmanager
-def _audit_blob_client() -> Generator[BlobClient, None, None]:
-    credential = DefaultAzureCredential(
-        managed_identity_client_id=settings.AZURE_CLIENT_ID
-    )
-    blob = None
-    try:
-        blob = BlobClient.from_blob_url(
-            settings.AUDIT_BLOB_URL,
-            credential=credential,
-        )
-        yield blob
-    finally:
-        try:
-            if blob is not None:
-                blob.close()
-        finally:
-            credential.close()
-
-
 def _append_audit_rows(rows: list[dict[str, str]]) -> bool:
     with _audit_lock:
-        if settings.AUDIT_BLOB_URL:
-            try:
-                with _audit_blob_client() as blob:
-                    try:
-                        blob.create_append_blob()
-                    except ResourceExistsError:
-                        pass
-
-                    if blob.get_blob_properties().size == 0:
-                        blob.append_block(_report_csv([]).encode("utf-8"))
-                    if rows:
-                        buffer = io.StringIO(newline="")
-                        csv.DictWriter(buffer, fieldnames=AUDIT_FIELDS).writerows(rows)
-                        blob.append_block(buffer.getvalue().encode("utf-8"))
-                return True
-            except AzureError as error:
-                logger.error(
-                    "Azure Blob audit write failed (%s, HTTP status %s, service error %s).",
-                    type(error).__name__,
-                    getattr(error, "status_code", "n/a"),
-                    getattr(error, "error_code", "n/a"),
-                )
-                return False
-
         log_path = Path(settings.AUDIT_LOG_PATH)
         log_path.parent.mkdir(parents=True, exist_ok=True)
         write_header = not log_path.exists() or log_path.stat().st_size == 0
@@ -432,11 +381,11 @@ def convert_batch(request: HttpRequest) -> HttpResponse:
         results.sort(key=lambda result: result["timestamp_utc"])
         audit_saved = _append_audit_rows(results)
         audit_status = "saved" if audit_saved else "unavailable"
-        if settings.VERCEL_RUNTIME and not settings.AUDIT_BLOB_URL:
+        if settings.VERCEL_RUNTIME:
             audit_status = "temporary" if audit_saved else "unavailable"
             audit_warning = (
                 "Audit logs are stored only on temporary Vercel function storage "
-                "and are not durable. Configure Azure Blob Storage for persistent logs."
+                "and are not durable."
                 if audit_saved
                 else "Audit log could not be written to temporary Vercel storage."
             )
@@ -512,31 +461,6 @@ def convert_batch(request: HttpRequest) -> HttpResponse:
 
 @require_GET
 def download_audit_log(request: HttpRequest) -> HttpResponse:
-    if settings.AUDIT_BLOB_URL:
-        try:
-            with _audit_blob_client() as blob:
-                audit_content = blob.download_blob().readall()
-        except ResourceNotFoundError:
-            return JsonResponse(
-                {"error": "No conversions have been logged yet."}, status=404
-            )
-        except AzureError as error:
-            logger.error(
-                "Azure Blob audit download failed (%s, HTTP status %s, service error %s).",
-                type(error).__name__,
-                getattr(error, "status_code", "n/a"),
-                getattr(error, "error_code", "n/a"),
-            )
-            return JsonResponse(
-                {"error": "The audit log is temporarily unavailable. Try again later."},
-                status=503,
-            )
-        return HttpResponse(
-            audit_content,
-            content_type="text/csv",
-            headers={"Content-Disposition": 'attachment; filename="conversion_log.csv"'},
-        )
-
     log_path = Path(settings.AUDIT_LOG_PATH)
     if not log_path.is_file():
         return JsonResponse({"error": "No conversions have been logged yet."}, status=404)
