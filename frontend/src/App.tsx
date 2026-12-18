@@ -273,15 +273,14 @@ export default function App() {
       </header>
 
       <section className="hero">
-        <p className="eyebrow">YOUR FILES STAY ON THIS DEVICE</p>
+        <p className="eyebrow">IMAGES ARE UPLOADED FOR CONVERSION</p>
         <h1>
-          Convert images.
-          <br />
-          Keep control.
+          Online image converter
         </h1>
         <p className="hero-copy">
-          Batch convert JPG, PNG, WebP, TIFF, and BMP. Every attempt is audited
-          with SHA-256 hashes.
+          Convert JPG, PNG, WebP, TIFF, and BMP images to any supported format.
+          Upload one image or a batch of up to 50 files, choose an output format,
+          and download the results.
         </p>
       </section>
 
@@ -289,7 +288,7 @@ export default function App() {
         <div className="card-heading">
           <div>
             <p className="eyebrow">01 / ADD FILES</p>
-            <h2 id="convert-heading">Build your batch</h2>
+            <h2 id="convert-heading">Convert a single image or batch</h2>
           </div>
           <span className="limit-badge">
             {maxBatchMiB === null
@@ -493,7 +492,7 @@ export default function App() {
       </section>
 
       <footer>
-        <span>LOCAL PROCESSING · NO ACCOUNT · NO CLOUD UPLOADS</span>
+        <span>SERVER-SIDE PROCESSING · NO ACCOUNT REQUIRED</span>
         <span>Original files remain untouched</span>
       </footer>
     </main>

@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f5f0e8" />
     <meta
       name="description"
-      content="Convert JPG, PNG, WebP, TIFF, and BMP images online. PixShift supports single images and batches, with downloadable converted files and a CSV report."
+      content="Convert JPG, PNG, WebP, TIFF, and BMP images online. PixShift converts single images or batches of up to 50 files to your chosen format."
     />
     <link rel="canonical" href="https://pixshift-six-one.vercel.app/" />
     <meta property="og:type" content="website" />
@@ -14,35 +14,52 @@
     <meta property="og:url" content="https://pixshift-six-one.vercel.app/" />
     <meta
       property="og:title"
-      content="PixShift Image Converter - Convert JPG, PNG, WebP, TIFF &amp; BMP"
+      content="Online Image Converter &amp; Batch Converter | PixShift"
     />
     <meta
       property="og:description"
-      content="Convert JPG, PNG, WebP, TIFF, and BMP images online. Convert one image or a batch and download the results."
+      content="Convert JPG, PNG, WebP, TIFF, and BMP images online. Convert single images or batches of up to 50 files."
     />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content="https://pixshift-six-one.vercel.app/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="PixShift online image converter for JPG, PNG, WebP, TIFF, and BMP" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="PixShift Image Converter - Convert JPG, PNG, WebP, TIFF &amp; BMP"
+      content="Online Image Converter &amp; Batch Converter | PixShift"
     />
     <meta
       name="twitter:description"
-      content="Convert JPG, PNG, WebP, TIFF, and BMP images online. Convert one image or a batch and download the results."
+      content="Convert JPG, PNG, WebP, TIFF, and BMP images online. Convert single images or batches of up to 50 files."
     />
-    <title>PixShift Image Converter - Convert JPG, PNG, WebP, TIFF &amp; BMP</title>
+    <meta name="twitter:image" content="https://pixshift-six-one.vercel.app/og-image.png" />
+    <meta name="twitter:image:alt" content="PixShift online image converter for JPG, PNG, WebP, TIFF, and BMP" />
+    <title>Online Image Converter &amp; Batch Converter | PixShift</title>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
+        "@type": "SoftwareApplication",
+        "@id": "https://pixshift-six-one.vercel.app/#pixshift",
         "name": "PixShift",
+        "url": "https://pixshift-six-one.vercel.app/",
+        "image": "https://pixshift-six-one.vercel.app/og-image.png",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Any",
-        "description": "Convert JPG, PNG, WebP, TIFF, and BMP images online. PixShift supports single images and batches."
+        "browserRequirements": "Requires a modern browser with JavaScript enabled",
+        "description": "Convert JPG, PNG, WebP, TIFF, and BMP images online, individually or in batches.",
+        "featureList": [
+          "Convert JPG, JPEG, PNG, WebP, TIFF, and BMP formats",
+          "Convert batches of images",
+          "Download converted images and a CSV report"
+        ]
       }
     </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>PixShift requires JavaScript to convert images.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
