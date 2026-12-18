@@ -9,10 +9,10 @@ export default defineConfig(({ mode }) => {
     base: vercelMode ? "/" : "/static/",
     define: {
       "import.meta.env.VITE_MAX_BATCH_BYTES": JSON.stringify(
-        vercelMode ? 4 * 1024 * 1024 : 500 * 1024 * 1024,
+        vercelMode ? 4 * 1024 * 1024 : null,
       ),
       "import.meta.env.VITE_MAX_FILE_BYTES": JSON.stringify(
-        vercelMode ? 4 * 1024 * 1024 : 100 * 1024 * 1024,
+        vercelMode ? 4 * 1024 * 1024 : null,
       ),
     },
     server: {

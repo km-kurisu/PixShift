@@ -300,7 +300,8 @@ class ProductionSettingsTests(TestCase):
             "'https': settings.SECURE_SSL_REDIRECT, "
             "'secure_cookies': settings.CSRF_COOKIE_SECURE and settings.SESSION_COOKIE_SECURE, "
             "'max_image': settings.MAX_IMAGE_SIZE_BYTES, "
-            "'max_batch': settings.MAX_BATCH_SIZE_BYTES"
+            "'max_batch': settings.MAX_BATCH_SIZE_BYTES, "
+            "'max_request': settings.DATA_UPLOAD_MAX_MEMORY_SIZE"
             "}))"
         )
 
@@ -329,8 +330,9 @@ class ProductionSettingsTests(TestCase):
         )
         self.assertTrue(settings_output["https"])
         self.assertTrue(settings_output["secure_cookies"])
-        self.assertEqual(settings_output["max_image"], 100 * 1024 * 1024)
-        self.assertEqual(settings_output["max_batch"], 500 * 1024 * 1024)
+        self.assertIsNone(settings_output["max_image"])
+        self.assertIsNone(settings_output["max_batch"])
+        self.assertIsNone(settings_output["max_request"])
 
     def test_vercel_hostnames_enable_production_settings(self):
         environment = os.environ.copy()
@@ -351,7 +353,8 @@ class ProductionSettingsTests(TestCase):
             "'vercel': settings.VERCEL_RUNTIME, "
             "'audit_path': str(settings.AUDIT_LOG_PATH), "
             "'max_image': settings.MAX_IMAGE_SIZE_BYTES, "
-            "'max_batch': settings.MAX_BATCH_SIZE_BYTES"
+            "'max_batch': settings.MAX_BATCH_SIZE_BYTES, "
+            "'max_request': settings.DATA_UPLOAD_MAX_MEMORY_SIZE"
             "}))"
         )
 
@@ -375,6 +378,7 @@ class ProductionSettingsTests(TestCase):
         self.assertTrue(settings_output["vercel"])
         self.assertEqual(settings_output["max_image"], 4 * 1024 * 1024)
         self.assertEqual(settings_output["max_batch"], 4 * 1024 * 1024)
+        self.assertEqual(settings_output["max_request"], 4 * 1024 * 1024 + 256 * 1024)
         self.assertEqual(
             Path(settings_output["audit_path"]),
             Path(tempfile.gettempdir()) / "pixshift" / "conversion_log.csv",

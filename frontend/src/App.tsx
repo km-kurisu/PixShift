@@ -1,14 +1,12 @@
 import { useMemo, useState } from "react";
 
 const formats = ["JPEG", "PNG", "WEBP", "TIFF", "BMP"] as const;
-const maxBatchBytes = Number(
-  import.meta.env.VITE_MAX_BATCH_BYTES ?? 500 * 1024 * 1024,
-);
-const maxFileBytes = Number(
-  import.meta.env.VITE_MAX_FILE_BYTES ?? 100 * 1024 * 1024,
-);
-const maxBatchMiB = maxBatchBytes / (1024 * 1024);
-const maxFileMiB = maxFileBytes / (1024 * 1024);
+const maxBatchBytes: number | null = import.meta.env.VITE_MAX_BATCH_BYTES ?? null;
+const maxFileBytes: number | null = import.meta.env.VITE_MAX_FILE_BYTES ?? null;
+const maxBatchMiB =
+  maxBatchBytes === null ? null : maxBatchBytes / (1024 * 1024);
+const maxFileMiB =
+  maxFileBytes === null ? null : maxFileBytes / (1024 * 1024);
 const maxFiles = 50;
 type OutputFormat = (typeof formats)[number];
 type FileStatus = "queued" | "processing" | "success" | "failed" | "uploading";
@@ -60,7 +58,9 @@ function getFileIssue(file: File): string {
   if (!["jpg", "jpeg", "webp", "png", "tif", "tiff", "bmp"].includes(extension ?? "")) {
     return "Unsupported file type";
   }
-  if (file.size > maxFileBytes) return `Exceeds ${maxFileMiB} MiB per-file limit`;
+  if (maxFileBytes !== null && file.size > maxFileBytes) {
+    return `Exceeds ${maxFileMiB} MiB per-file limit`;
+  }
   return "";
 }
 
@@ -139,7 +139,7 @@ export default function App() {
       setError("Choose at least one image to get started.");
       return;
     }
-    if (totalSize > maxBatchBytes) {
+    if (maxBatchBytes !== null && totalSize > maxBatchBytes) {
       setError(`A batch cannot exceed the ${maxBatchMiB} MiB total upload limit.`);
       return;
     }
@@ -291,7 +291,11 @@ export default function App() {
             <p className="eyebrow">01 / ADD FILES</p>
             <h2 id="convert-heading">Build your batch</h2>
           </div>
-          <span className="limit-badge">UP TO 50 FILES · 500 MIB / BATCH</span>
+          <span className="limit-badge">
+            {maxBatchMiB === null
+              ? "UP TO 50 FILES · NO FILE-SIZE LIMIT"
+              : `UP TO 50 FILES · ${maxBatchMiB} MIB / BATCH`}
+          </span>
         </div>
 
         <label
@@ -355,7 +359,7 @@ export default function App() {
                 Clear batch
               </button>
             </div>
-            {totalSize > maxBatchBytes && (
+            {maxBatchBytes !== null && totalSize > maxBatchBytes && (
               <p className="file-issue">Batch exceeds the {maxBatchMiB} MiB total limit.</p>
             )}
             {busy && (
@@ -462,7 +466,7 @@ export default function App() {
           disabled={
             busy ||
             files.length === 0 ||
-            totalSize > maxBatchBytes ||
+            (maxBatchBytes !== null && totalSize > maxBatchBytes) ||
             fileIssues.some(Boolean)
           }
           onClick={convert}
