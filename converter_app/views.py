@@ -265,7 +265,10 @@ def convert_batch(request: HttpRequest) -> HttpResponse:
             {"error": f"A batch can contain at most {settings.MAX_BATCH_FILES} images."},
             status=400,
         )
-    if sum(upload.size for upload in uploads) > settings.MAX_BATCH_SIZE_BYTES:
+    if (
+        settings.MAX_BATCH_SIZE_BYTES is not None
+        and sum(upload.size for upload in uploads) > settings.MAX_BATCH_SIZE_BYTES
+    ):
         return JsonResponse(
             {
                 "error": (
@@ -293,7 +296,10 @@ def convert_batch(request: HttpRequest) -> HttpResponse:
         staged_jobs = []
         for index, upload in enumerate(uploads, start=1):
             output_name = _safe_filename(upload.name, used_names, extension)
-            if upload.size > settings.MAX_IMAGE_SIZE_BYTES:
+            if (
+                settings.MAX_IMAGE_SIZE_BYTES is not None
+                and upload.size > settings.MAX_IMAGE_SIZE_BYTES
+            ):
                 max_image_mib = settings.MAX_IMAGE_SIZE_BYTES // (1024 * 1024)
                 _update_progress(
                     job_id,
